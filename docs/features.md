@@ -46,7 +46,7 @@ Boost, eco, or custom temperature with configurable duration and instant UI feed
 
 ### Changes made on the device
 
-Per room, optional (in the schedule settings). A temperature set on the TRV dial or the AC remote becomes the room target for the room's override duration (by default until the next schedule change), instead of being replaced by RoomMind. Needs devices that report their setpoint to Home Assistant; leave it off for devices that run their own schedule or are changed by automations, since RoomMind cannot tell those changes from a hand on the dial.
+Per room, optional (in the schedule settings). A temperature set on the TRV dial or the AC remote becomes the room target for the room's override duration (by default until the next schedule change), instead of being replaced by RoomMind. A device's lowest or highest setting is not taken over (some devices jump there by themselves). Needs devices that report their setpoint to Home Assistant; leave it off for devices that run their own schedule or are changed by automations, since RoomMind cannot tell those changes from a hand on the dial.
 
 ### Presence
 
@@ -78,7 +78,7 @@ Enforces minimum run and off times to prevent short-cycling. Until `min_run_minu
 
 ### Idle modes
 
-AC and heat pump devices can switch to fan-only or setback mode instead of turning off, keeping air circulation or low-load operation active. Optionally, setback turns the device off after a long pause with no demand ahead.
+AC and heat pump devices can switch to fan-only or setback mode instead of turning off, keeping air circulation or low-load operation active. Optionally, setback turns the device off after a long pause with no demand ahead. A device that does not take its setback (for example an AC whose real minimum in heat mode is above the one it reports) gets the closest value it takes, or is turned off when none short of the target works.
 
 ### Setpoint mode per device
 

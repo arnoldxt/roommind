@@ -27,6 +27,14 @@ def test_sonoff_rejects_zero_162():
     assert d.counters.rejected == 1
 
 
+def test_a_silent_refusal_keeps_the_setpoint_without_error_619():
+    w, d = _one("generic_split_ac", quirks=[{"type": "reject_values", "values": [16], "silent": True}])
+    d.call("set_temperature", {"temperature": 29, "hvac_mode": "heat"}, w.now)
+    res = d.call("set_temperature", {"temperature": 16}, w.now + 1)
+    assert res.ok and not res.changed
+    assert d.target == 29 and d.counters.rejected == 0
+
+
 def test_midea_set_temperature_right_after_mode_turns_off_337():
     w, d = _one("midea_ac_lan")
     d.call("set_hvac_mode", {"hvac_mode": "cool"}, w.now)
@@ -346,6 +354,29 @@ def test_zha_trvzb_shows_the_written_setpoint_then_its_own_589():
     d.call("set_temperature", {"temperature": 21.0}, w.now)
     w.apply_action("device.manual", {"entity_id": "climate.d", "temperature": 22.5}, w.now)
     assert d.attributes(w.now)["temperature"] == 22.5
+
+
+def test_daikin_reads_back_the_setpoint_it_holds_620():
+    w, d = _one(
+        "generic_split_ac", capabilities={"min_temp": 7, "max_temp": 35}, quirks=[{"type": "setpoint_limit", "max": 31}]
+    )
+    d.call("set_temperature", {"temperature": 34, "hvac_mode": "heat"}, w.now)
+    assert d.target == 31 and d.attributes(w.now)["temperature"] == 31
+    d.call("set_temperature", {"temperature": 24}, w.now)
+    assert d.target == 24
+
+
+def test_gree_shows_the_sent_setpoint_then_the_one_it_keeps_617():
+    w, d = _one(
+        "generic_split_ac",
+        capabilities={"min_temp": 8},
+        quirks=[{"type": "setpoint_limit", "min": 16, "report_after_s": 60}],
+    )
+    d.call("set_temperature", {"temperature": 8}, w.now)
+    d.call("set_hvac_mode", {"hvac_mode": "off"}, w.now)
+    assert d.target == 16 and d.attributes(w.now)["temperature"] == 8
+    run(w, 70)
+    assert d.attributes(w.now)["temperature"] == 16
 
 
 def test_device_hang_lasts_its_duration_and_survives_a_restart_567():
