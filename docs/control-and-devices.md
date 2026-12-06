@@ -94,6 +94,8 @@ Best for:
 
 RoomMind sends the real target temperature and lets the device regulate itself.
 
+For a TRV in `Direct` mode, RoomMind also leaves it running in heating mode at the active room target (including `Eco` when the schedule is off with `Use eco temperature`) while idle, instead of switching it off or to `Low setpoint` — so the TRV's own thermostat continues managing itself. `When idle` still applies when the room is explicitly shut down (`Turn off devices`), a window is open, or heating is disabled (`Cool only` / cooling / outdoor heating limit).
+
 Best for:
 
 - space heaters

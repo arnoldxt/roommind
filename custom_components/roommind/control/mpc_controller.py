@@ -2381,6 +2381,7 @@ class MPCController:
         compressor_conflicting_modes: dict[str, frozenset[str]] | None = None,
         compressor_group_modes: dict[str, str] | None = None,
         force_off: bool = False,
+        window_open: bool = False,
     ) -> None:
         """Apply the determined mode with proportional valve control.
 
@@ -2894,6 +2895,27 @@ class MPCController:
                     if not await self._async_hold_valve(eid, targets):
                         await self._async_hold_retarget(eid, targets, current_temp)
                     continue
+                if (
+                    eid in thermostats
+                    and eid in self._direct_eids
+                    and self.has_external_sensor
+                    and not force_off
+                    and not window_open
+                    and can_heat
+                    and targets.heat is not None
+                ):
+                    # Direct TRVs regulate themselves on the room target (including eco when
+                    # schedule is off) instead of being turned off during normal idle.
+                    ha_t = self._direct_setpoint_ha(eid, targets.heat)
+                    if ha_t is not None:
+                        await self._call("set_hvac_mode", {"entity_id": eid, "hvac_mode": "heat"})
+                        await self._call(
+                            "set_temperature",
+                            {"entity_id": eid, "temperature": ha_t, "hvac_mode": "heat"},
+                            temp_intent="heat",
+                        )
+                        await self._async_release_valve(eid)
+                        continue
                 if await async_idle_device(
                     self.hass,
                     eid,

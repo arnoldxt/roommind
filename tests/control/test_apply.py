@@ -4380,6 +4380,271 @@ async def test_proportional_setpoint_unchanged_default():
     assert temp_arg == HEATING_BOOST_TARGET
 
 
+@pytest.mark.asyncio
+async def test_direct_setpoint_trv_idle_does_nothing_when_already_at_target():
+    """Direct TRV already in heat at room target receives no commands when room is idle."""
+    hass = build_hass()
+    trv_state = MagicMock()
+    trv_state.state = "heat"
+    trv_state.attributes = {"hvac_modes": ["heat", "off"], "min_temp": 5.0, "max_temp": 35.0, "temperature": 21.0}
+    hass.states.get = MagicMock(return_value=trv_state)
+
+    room = make_room()
+    room["devices"] = [
+        {
+            "entity_id": "climate.living_trv",
+            "type": "trv",
+            "role": "auto",
+            "heating_system_type": "",
+            "idle_action": "off",
+            "setpoint_mode": "direct",
+        }
+    ]
+    ctrl = MPCController(
+        hass,
+        room,
+        model_manager=RoomModelManager(),
+        outdoor_temp=5.0,
+        settings={},
+        has_external_sensor=True,
+    )
+    _last_commands.clear()
+    await ctrl.async_apply("idle", TargetTemps(heat=21.0, cool=25.0), current_temp=21.2)
+
+    hass.services.async_call.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_direct_setpoint_trv_idle_updates_to_eco_target():
+    """Direct TRV updates to eco target (e.g. schedule off -> eco) during idle without turning off."""
+    hass = build_hass()
+    trv_state = MagicMock()
+    trv_state.state = "heat"
+    trv_state.attributes = {"hvac_modes": ["heat", "off"], "min_temp": 5.0, "max_temp": 35.0, "temperature": 21.0}
+    hass.states.get = MagicMock(return_value=trv_state)
+
+    room = make_room()
+    room["devices"] = [
+        {
+            "entity_id": "climate.living_trv",
+            "type": "trv",
+            "role": "auto",
+            "heating_system_type": "",
+            "idle_action": "off",
+            "setpoint_mode": "direct",
+        }
+    ]
+    ctrl = MPCController(
+        hass,
+        room,
+        model_manager=RoomModelManager(),
+        outdoor_temp=5.0,
+        settings={},
+        has_external_sensor=True,
+    )
+    _last_commands.clear()
+    await ctrl.async_apply("idle", TargetTemps(heat=17.0, cool=27.0), current_temp=20.5)
+
+    calls = hass.services.async_call.call_args_list
+    assert not any(c[0][1] == "set_hvac_mode" and c[0][2].get("hvac_mode") == "off" for c in calls)
+    set_temp_calls = [c for c in calls if c[0][1] == "set_temperature"]
+    assert len(set_temp_calls) == 1
+    assert set_temp_calls[0][0][2]["temperature"] == 17.0
+
+
+@pytest.mark.asyncio
+async def test_direct_setpoint_trv_idle_applies_setpoint_offset():
+    """Direct TRV keeps its setpoint_offset when updating target during idle."""
+    hass = build_hass()
+    trv_state = MagicMock()
+    trv_state.state = "heat"
+    trv_state.attributes = {"hvac_modes": ["heat", "off"], "min_temp": 5.0, "max_temp": 35.0, "temperature": 22.5}
+    hass.states.get = MagicMock(return_value=trv_state)
+
+    room = make_room()
+    room["devices"] = [
+        {
+            "entity_id": "climate.living_trv",
+            "type": "trv",
+            "role": "auto",
+            "heating_system_type": "",
+            "idle_action": "off",
+            "setpoint_mode": "direct",
+            "setpoint_offset": 1.5,
+        }
+    ]
+    ctrl = MPCController(
+        hass,
+        room,
+        model_manager=RoomModelManager(),
+        outdoor_temp=5.0,
+        settings={},
+        has_external_sensor=True,
+    )
+    _last_commands.clear()
+    await ctrl.async_apply("idle", TargetTemps(heat=17.0, cool=27.0), current_temp=20.5)
+
+    calls = hass.services.async_call.call_args_list
+    set_temp_calls = [c for c in calls if c[0][1] == "set_temperature"]
+    assert len(set_temp_calls) == 1
+    assert set_temp_calls[0][0][2]["temperature"] == 18.5
+
+
+@pytest.mark.asyncio
+async def test_direct_setpoint_trv_idle_turns_off_on_force_off():
+    """Explicit shutdown (force_off=True) still idles/turns off a direct TRV."""
+    hass = build_hass()
+    trv_state = MagicMock()
+    trv_state.state = "heat"
+    trv_state.attributes = {"hvac_modes": ["heat", "off"], "min_temp": 5.0, "max_temp": 35.0, "temperature": 21.0}
+    hass.states.get = MagicMock(return_value=trv_state)
+
+    room = make_room()
+    room["devices"] = [
+        {
+            "entity_id": "climate.living_trv",
+            "type": "trv",
+            "role": "auto",
+            "heating_system_type": "",
+            "idle_action": "off",
+            "setpoint_mode": "direct",
+        }
+    ]
+    ctrl = MPCController(
+        hass,
+        room,
+        model_manager=RoomModelManager(),
+        outdoor_temp=5.0,
+        settings={},
+        has_external_sensor=True,
+    )
+    _last_commands.clear()
+    await ctrl.async_apply("idle", TargetTemps(heat=None, cool=None), current_temp=21.0, force_off=True)
+
+    calls = hass.services.async_call.call_args_list
+    assert any(c[0][1] == "set_hvac_mode" and c[0][2].get("hvac_mode") == "off" for c in calls)
+
+
+@pytest.mark.asyncio
+async def test_direct_setpoint_trv_idle_turns_off_on_window_open():
+    """Open window still idles/turns off a direct TRV."""
+    hass = build_hass()
+    trv_state = MagicMock()
+    trv_state.state = "heat"
+    trv_state.attributes = {"hvac_modes": ["heat", "off"], "min_temp": 5.0, "max_temp": 35.0, "temperature": 21.0}
+    hass.states.get = MagicMock(return_value=trv_state)
+
+    room = make_room()
+    room["devices"] = [
+        {
+            "entity_id": "climate.living_trv",
+            "type": "trv",
+            "role": "auto",
+            "heating_system_type": "",
+            "idle_action": "off",
+            "setpoint_mode": "direct",
+        }
+    ]
+    ctrl = MPCController(
+        hass,
+        room,
+        model_manager=RoomModelManager(),
+        outdoor_temp=5.0,
+        settings={},
+        has_external_sensor=True,
+    )
+    _last_commands.clear()
+    await ctrl.async_apply("idle", TargetTemps(heat=21.0, cool=25.0), current_temp=21.0, window_open=True)
+
+    calls = hass.services.async_call.call_args_list
+    assert any(c[0][1] == "set_hvac_mode" and c[0][2].get("hvac_mode") == "off" for c in calls)
+
+
+@pytest.mark.asyncio
+async def test_direct_setpoint_trv_idle_turns_off_when_cool_only():
+    """Direct TRV turns off when room is cool_only (heating disabled)."""
+    hass = build_hass()
+    trv_state = MagicMock()
+    trv_state.state = "heat"
+    trv_state.attributes = {"hvac_modes": ["heat", "off"], "min_temp": 5.0, "max_temp": 35.0, "temperature": 21.0}
+    hass.states.get = MagicMock(return_value=trv_state)
+
+    room = make_room(climate_mode="cool_only")
+    room["devices"] = [
+        {
+            "entity_id": "climate.living_trv",
+            "type": "trv",
+            "role": "auto",
+            "heating_system_type": "",
+            "idle_action": "off",
+            "setpoint_mode": "direct",
+        }
+    ]
+    ctrl = MPCController(
+        hass,
+        room,
+        model_manager=RoomModelManager(),
+        outdoor_temp=25.0,
+        settings={},
+        has_external_sensor=True,
+    )
+    _last_commands.clear()
+    await ctrl.async_apply("idle", TargetTemps(heat=None, cool=24.0), current_temp=23.0)
+
+    calls = hass.services.async_call.call_args_list
+    assert any(c[0][1] == "set_hvac_mode" and c[0][2].get("hvac_mode") == "off" for c in calls)
+
+
+@pytest.mark.asyncio
+async def test_mixed_setpoint_modes_idle():
+    """In idle, proportional TRV turns off while direct TRV stays in heat at target."""
+    hass = build_hass()
+    prop_state = MagicMock()
+    prop_state.state = "heat"
+    prop_state.attributes = {"hvac_modes": ["heat", "off"], "min_temp": 5.0, "max_temp": 35.0, "temperature": 30.0}
+    direct_state = MagicMock()
+    direct_state.state = "heat"
+    direct_state.attributes = {"hvac_modes": ["heat", "off"], "min_temp": 5.0, "max_temp": 35.0, "temperature": 21.0}
+    hass.states.get = MagicMock(side_effect=lambda eid: prop_state if eid == "climate.trv_prop" else direct_state)
+
+    room = make_room(thermostats=["climate.trv_prop", "climate.trv_direct"])
+    room["devices"] = [
+        {
+            "entity_id": "climate.trv_prop",
+            "type": "trv",
+            "role": "auto",
+            "heating_system_type": "",
+            "idle_action": "off",
+            "setpoint_mode": "proportional",
+        },
+        {
+            "entity_id": "climate.trv_direct",
+            "type": "trv",
+            "role": "auto",
+            "heating_system_type": "",
+            "idle_action": "off",
+            "setpoint_mode": "direct",
+        },
+    ]
+    ctrl = MPCController(
+        hass,
+        room,
+        model_manager=RoomModelManager(),
+        outdoor_temp=5.0,
+        settings={},
+        has_external_sensor=True,
+    )
+    _last_commands.clear()
+    await ctrl.async_apply("idle", TargetTemps(heat=21.0, cool=25.0), current_temp=21.2)
+
+    calls = hass.services.async_call.call_args_list
+    assert any(
+        c[0][1] == "set_hvac_mode" and c[0][2].get("entity_id") == "climate.trv_prop" and c[0][2].get("hvac_mode") == "off"
+        for c in calls
+    )
+    assert not any(c[0][2].get("entity_id") == "climate.trv_direct" for c in calls)
+
+
 # ---------------------------------------------------------------------------
 # hvac_mode bundled with set_temperature (#337)
 # ---------------------------------------------------------------------------
